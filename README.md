@@ -69,4 +69,3 @@ docs/            SETUP.md, MODEL_GUIDE.md
 - EST decode: ~20-30 tok/s per T4 (~30-45 with MTP); prompt processing ~300-800 tok/s. Measure with `llama-bench` on first boot.
 - Batch (wake) kernels cap at ~9 h, interactive at ~12 h; supervisor checkpoints before any death.
 
-

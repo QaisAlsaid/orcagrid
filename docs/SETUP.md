@@ -28,6 +28,23 @@ GitHub repo → Settings → Secrets and variables → **Actions** → add:
 (Multi-account later: `KAGGLE_USERNAME_B`/`KAGGLE_KEY_B` etc. — `/wake account:b`. Remember:
 multiple accounts violate Kaggle ToS; ban risk is on you.)
 
+## 1b. The two GitHub touchpoints (keep them separate)
+
+There are exactly two things that touch GitHub, and they are independent — your instinct to
+give orcagrid its **own repo** is the intended design:
+
+| # | Who | What it touches | Where the config lives | Repo it uses |
+|---|---|---|---|---|
+| 1 | **Vercel control plane** (`api/wake.js`) | fires the `wake` workflow that pushes a batch Kaggle kernel | Vercel env vars `GH_REPO` (`YOU/orcagrid`) + `GH_TOKEN` (needs `workflow` scope) | the **orcagrid repo only** — `.github/workflows/wake.yml` must sit on its **default branch** |
+| 2 | **Kaggle node** (`node/bootstrap.py ensure_workspace`) | clones your agent's working repo (depth 50) + autosaves every few minutes | Kaggle secrets `WORKSPACE_REPO` (`owner/name` or full URL) + `GH_PAT` | **any repo you point it at, per use** — or leave unset for a local-only workspace |
+
+They share nothing: token #1 lives on Vercel and only ever presses the wake button; token #2
+lives on Kaggle and is the agent's own `git` credential for whatever workspace you hand it.
+Change `WORKSPACE_REPO`/`GH_PAT` per kernel (Add-ons → Secrets) to give each session a
+different project — the agent handles clone, remote, and push on its own. The GitHub 404 on
+`/api/wake` means one of: `GH_REPO` typo/private-to-token, `wake.yml` not on the default
+branch, or PAT missing workflow scope (GitHub answers all three with 404, never 403).
+
 ## 2. Kaggle: build the assets (once, zero GPU quota)
 
 1. kaggle.com → Code → New Notebook → **File → Import Notebook** → `kaggle/build_assets.ipynb`.
@@ -97,6 +114,43 @@ node — done. Slash commands: `/ask`, `/agent`, `/status`, `/wake`, `/config`. 
 is only online while a node session is alive; when the grid sleeps, `/wake` boots it and the
 bot reappears. For 24/7 bot presence run `discord/bot.py` standalone on any always-on host
 (`OG_CONTROL_URL`, `OG_NODE_TOKEN`, `OG_TOKEN` envs) — it wakes nodes on demand.
+
+**Bring your own Discord bot** (your bot talks to the node's OpenAI-compatible API; the
+embedded bot above is optional). The node URL rotates every session (trycloudflare picks a
+random subdomain), so always resolve it from the registry — never hardcode. One-shot chat:
+
+```python
+CONTROL, OG = "https://your-app.vercel.app", "your-ORCAGRID_TOKEN"  # header x-og-token
+
+def resolve_node():
+    r = get(f"{CONTROL}/api/nodes", headers={"x-og-token": OG}).json()
+    for n in r["nodes"]:
+        if n.get("healthy") and n.get("tunnels"):
+            return n["tunnels"][0]["url"]          # {url, provider, age_s}
+
+def ensure_up():                                # wake logic for the bot
+    url = resolve_node()
+    if url: return url
+    post(f"{CONTROL}/api/wake", headers={"x-og-token": OG}, json={})   # boots a batch kernel
+    for _ in range(20):                         # boot ~3-5 min; poll up to ~10 min
+        sleep(30)
+        url = resolve_node()
+        if url: return url
+    return None
+
+def chat(messages):                             # your bot's existing reply path
+    url = ensure_up()
+    r = post(f"{url}/v1/chat/completions",
+             headers={"Authorization": f"Bearer {OG}"},
+             json={"model": "orcagrid", "messages": messages, "stream": False})
+    return r.json()["choices"][0]["message"]["content"]
+```
+
+`model` is ignored (the node pins it to the loaded backend). Auth: if the node has
+`ORCAGRID_TOKEN` set, send `Authorization: Bearer` (or `x-og-token`, or `?key=`); without
+the secret the API is open. Cache the URL per channel; on timeout/5xx drop it and re-run
+`ensure_up()` — sessions cap at ~11.5 h and idle-kill at 25 min, so the URL will change
+between uses. `/health` needs no auth if you want a cheap liveness ping before sending.
 
 **Local mode**: `./local/run_local.sh` — same node code on your own GPU box (auto-downloads
 release binaries + GGUF). Works standalone (no control plane) or registers to the grid with
