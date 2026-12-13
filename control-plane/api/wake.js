@@ -26,7 +26,15 @@ module.exports = handler(async (req, res) => {
   });
   if (!r.ok && r.status !== 204) {
     const t = await r.text();
-    return res.status(502).json({ ok: false, error: `github dispatch failed: ${r.status} ${t.slice(0, 300)}` });
+    const ref = process.env.GH_BRANCH || "main";
+    return res.status(502).json({
+      ok: false,
+      error: `github dispatch failed: ${r.status} ${t.slice(0, 200)} — ` +
+        `POST repos/${GH_REPO}/actions/workflows/wake.yml @ ${ref}. GitHub returns 404 for all of: ` +
+        "1) repo wrong/inaccessible (GH_REPO must be exactly owner/name, PAT must see it), " +
+        "2) .github/workflows/wake.yml not committed on the repo's DEFAULT branch, " +
+        "3) PAT missing workflow scope (classic: repo+workflow; fine-grained: Actions read/write + Contents read)",
+    });
   }
   return res.json({ ok: true, dispatched: true, account: account || "default", note: "boot ~3-5 min; poll /api/nodes" });
 });
