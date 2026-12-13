@@ -5,6 +5,7 @@ Kaggle's free GPUs — harvests **both T4s as two independent model servers**, e
 Claude-Code-style WebUI + Discord bot, and moves with you: same code runs on your local
 box or with any other GGUF model by changing one config key.
 
+
 ```
 your browser ──► Vercel WebUI ──────┐          (chat/terminal stream DIRECT to the node)
 your Discord ──► bot (on-node) ─────┤
