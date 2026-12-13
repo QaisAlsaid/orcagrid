@@ -7,17 +7,19 @@ const TOKEN = process.env.UPSTASH_REST_TOKEN;
 
 async function pipeline(cmds) {
   if (!URL_ || !TOKEN) throw new Error("UPSTASH_REST_URL / UPSTASH_REST_TOKEN not configured");
-  // Upstash REST pipelines go to POST <base>/pipeline with {"commands": [...]};
-  // POSTing the array to the bare URL root returns HTTP 400.
+  // Upstash REST pipelines (per docs): POST <base>/pipeline, body = BARE 2-D array
+  // of command arrays. {"commands": [...]} and the bare root URL both return HTTP 400.
   const base = URL_.replace(/\/+$/, "");
   const r = await fetch(`${base}/pipeline`, {
     method: "POST",
     headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ commands: cmds }),
+    body: JSON.stringify(cmds),
   });
-  if (!r.ok) throw new Error(`upstash http ${r.status}`);
-  const j = await r.json();
-  if (!Array.isArray(j)) throw new Error("upstash: unexpected response");
+  const text = await r.text();
+  if (!r.ok) throw new Error(`upstash http ${r.status}: ${text.slice(0, 200)}`);
+  let j;
+  try { j = JSON.parse(text); } catch { throw new Error(`upstash: bad json response: ${text.slice(0, 200)}`); }
+  if (!Array.isArray(j)) throw new Error(`upstash: unexpected response: ${text.slice(0, 200)}`);
   const bad = j.find((x) => x && x.error);
   if (bad) throw new Error(`upstash command error: ${bad.error}`);
   return j;
