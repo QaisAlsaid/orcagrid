@@ -1,0 +1,42 @@
+name: wake
+run-name: "orcagrid wake${{ inputs.account && format(' ({0})', inputs.account) || '' }}"
+on:
+  workflow_dispatch:
+    inputs:
+      account:
+        description: "Kaggle account key (optional, for multi-account: KAGGLE_KEY_<ACCOUNT> secrets)"
+        required: false
+        default: ""
+
+jobs:
+  push-kernel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: "Install kaggle CLI (pinned 1.6.17 — 1.7.x has an undeclared six dependency bug)"
+        run: pip install kaggle==1.6.17
+
+      - name: Select account credentials
+        id: creds
+        run: |
+          ACC="$(echo '${{ inputs.account }}' | tr '[:lower:]' '[:upper:]' | tr -cd 'A-Z0-9_')"
+          if [ -n "$ACC" ]; then
+            echo "user=${{ secrets[format('KAGGLE_USERNAME_{0}', inputs.account)] || secrets.KAGGLE_USERNAME }}" >> "$GITHUB_OUTPUT"
+            echo "key=${{ secrets[format('KAGGLE_KEY_{0}', inputs.account)] || secrets.KAGGLE_KEY }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "user=${{ secrets.KAGGLE_USERNAME }}" >> "$GITHUB_OUTPUT"
+            echo "key=${{ secrets.KAGGLE_KEY }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push batch kernel (boots the node, ~9h cap)
+        env:
+          KAGGLE_USERNAME: ${{ steps.creds.outputs.user }}
+          KAGGLE_KEY: ${{ steps.creds.outputs.key }}
+        run: |
+          python scripts/wake_push.py "$KAGGLE_USERNAME"
+          kaggle kernels push -p kaggle
