@@ -28,6 +28,7 @@ class TunnelManager:
                  on_change=None):
         self.port = target_port
         self.workdir = workdir
+        self.assets_dir = assets_dir   # used by _find_cloudflared
         self.mode = mode
         self.ngrok_token = ngrok_token
         self.log = log
